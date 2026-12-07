@@ -60,10 +60,13 @@ services:
       RESEARCH_POLL_INTERVAL_MS: ${RESEARCH_POLL_INTERVAL_MS:-}
       # After an answer or a decision, how long to wait for more before refreshing the plan (ms).
       REFRESH_DEBOUNCE_MS: ${REFRESH_DEBOUNCE_MS:-}
-      # Cron pattern for re-checking every planned idea, e.g. '0 10 * * 0' (Sundays 10:00), read in
-      # REFRESH_TIMEZONE (an IANA zone; empty: UTC). Empty: never on a schedule.
+      # Cron pattern for the passes that queue monthly re-checks, e.g. '0 10 * * *' (daily 10:00),
+      # read in REFRESH_TIMEZONE (an IANA zone; empty: UTC). Each idea is due once a month, on the
+      # day of the month it was created. Empty: never on a schedule.
       REFRESH_SCHEDULE: ${REFRESH_SCHEDULE:-}
       REFRESH_TIMEZONE: ${REFRESH_TIMEZONE:-}
+      # Most re-checks one pass queues, oldest due first (empty: 3).
+      REFRESH_MAX_PER_PASS: ${REFRESH_MAX_PER_PASS:-}
       # Slack bot token with chat:write (Hermes' own works): research results go to the thread an
       # idea was captured from. Empty: no Slack messages.
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}

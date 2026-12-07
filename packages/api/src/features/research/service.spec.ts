@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Maybe } from '../../common/types';
 import type { Db } from '../../db/client';
 import { createTestDb } from '../../db/testing';
@@ -149,6 +149,8 @@ function makeService(
     researchOnCapture?: boolean;
     questionService?: QuestionService;
     refreshSchedule?: string;
+    timezone?: string;
+    maxPerPass?: number;
     notifier?: ResearchNotifier;
   } = {},
 ) {
@@ -165,7 +167,11 @@ function makeService(
       runTimeoutMs: 15 * 60_000,
       refreshDebounceMs: 10 * 60_000,
       refreshSchedule: over.refreshSchedule
-        ? { pattern: over.refreshSchedule, timezone: 'UTC' }
+        ? {
+            pattern: over.refreshSchedule,
+            timezone: over.timezone ?? 'UTC',
+            maxPerPass: over.maxPerPass ?? 3,
+          }
         : null,
       context: 'Self-hosts everything.',
       ideaUrl: (id) => `http://board/?idea=${id}`,
@@ -809,14 +815,57 @@ describe('answers, decisions and refreshes', () => {
 });
 
 describe('scheduled refresh', () => {
-  // T0 is Friday 2026-10-02 12:00 UTC; the slots are Sundays 10:00 UTC.
-  const SUNDAYS = '0 10 * * 0';
-  const SLOT = new Date('2026-10-04T10:00:00Z');
+  // T0 is Friday 2026-10-02 12:00 UTC, and ideas are created at T0 unless a test says otherwise, so
+  // their monthly day is the 2nd. Passes run daily at 10:00.
+  const DAILY = '0 10 * * *';
+  const { INTAKE, REFRESH } = ResearchJobKind;
   const minutesFromT0 = (date: Date) => (date.getTime() - T0.getTime()) / 60_000;
+  const tickOn = (service: ResearchService, iso: string) =>
+    tickAt(service, minutesFromT0(new Date(iso)));
+  const scheduled = (
+    runner: ResearchRunner,
+    over: { maxPerPass?: number; timezone?: string } = {},
+  ) => makeService(runner, { refreshSchedule: DAILY, ...over });
+  const latestKinds = (list: { id: string }[]) =>
+    Promise.all(list.map(async (idea) => (await jobs.getLatestJobForIdea(idea.id))?.kind));
 
-  it('re-checks planned ideas when the slot comes round, except shelved, done, muted or unplanned', async () => {
+  // Idea rows take their creation time from the system clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** An idea created and researched at `iso`. */
+  async function researchedOn(
+    fake: ReturnType<typeof fakeRunner>,
+    service: ResearchService,
+    iso: string,
+  ) {
+    clock = new Date(iso);
+    vi.setSystemTime(clock);
+    const idea = await capture(iso);
+    await service.startResearch(idea.id);
+    await tickOn(service, iso);
+    fake.finish(lastRunId(fake), { output: reply() });
+    await tickOn(service, iso);
+    return idea;
+  }
+
+  /** Lets every queued re-check run and finish, one at a time. */
+  async function drain(fake: ReturnType<typeof fakeRunner>, service: ResearchService, iso: string) {
+    while (fake.runs.get(lastRunId(fake))?.state === ResearchRunState.ACTIVE) {
+      fake.finish(lastRunId(fake), { output: refreshReply({ changed: false, plan_md: null }) });
+      await tickOn(service, iso);
+      await tickOn(service, iso);
+    }
+  }
+
+  it('re-checks a planned idea on the day of the month it was created, except shelved, done, muted or unplanned', async () => {
     const fake = fakeRunner();
-    const service = makeService(fake.runner, { refreshSchedule: SUNDAYS });
+    const service = scheduled(fake.runner);
     const planned = await researched(fake, service, 'planned');
     const shelved = await researched(fake, service, 'shelved');
     await ideas.updateIdea(shelved.id, { status: IdeaStatus.SHELVED });
@@ -831,46 +880,108 @@ describe('scheduled refresh', () => {
 
     await tickAt(service, 60);
     expect(fake.started).toHaveLength(4);
-    await tickAt(service, minutesFromT0(SLOT));
+    await tickOn(service, '2026-11-01T10:00:00Z');
+    expect(fake.started).toHaveLength(4);
+    await tickOn(service, '2026-11-02T10:00:00Z');
     expect(fake.started).toHaveLength(5);
     expect(fake.started[4]?.prompt).toContain('updating the plan');
     expect(fake.started[4]?.prompt).toContain('planned');
     for (const idea of [shelved, done, muted]) {
-      expect((await jobs.getLatestJobForIdea(idea.id))?.kind).toBe(ResearchJobKind.INTAKE);
+      expect((await jobs.getLatestJobForIdea(idea.id))?.kind).toBe(INTAKE);
     }
     expect(await jobs.getLatestJobForIdea(unplanned.id)).toBeNull();
     expect((await jobs.getLatestJobForIdea(failed.id))?.id).toBe(failedJob.id);
     expect(await jobs.getLatestJobForIdea(planned.id)).toMatchObject({
-      kind: ResearchJobKind.REFRESH,
+      kind: REFRESH,
       status: ResearchJobStatus.RUNNING,
     });
   });
 
-  it('catches up a slot missed while the board was down, once', async () => {
+  it('spreads ideas by creation day and caps each pass, oldest due first', async () => {
     const fake = fakeRunner();
-    const idea = await researched(fake, makeService(fake.runner, { refreshSchedule: SUNDAYS }));
+    const service = scheduled(fake.runner, { maxPerPass: 2 });
+    const second = await researchedOn(fake, service, '2026-10-02T12:00:00Z');
+    const fifth = [
+      await researchedOn(fake, service, '2026-10-05T12:00:00Z'),
+      await researchedOn(fake, service, '2026-10-05T12:01:00Z'),
+      await researchedOn(fake, service, '2026-10-05T12:02:00Z'),
+    ];
+    // The 31st has no day in every month: it is re-checked on the 28th.
+    const thirtyFirst = await researchedOn(fake, service, '2026-10-31T12:00:00Z');
 
-    // Restarted on Tuesday: Sunday's slot was missed.
-    const restarted = makeService(fake.runner, { refreshSchedule: SUNDAYS });
-    const tuesday = minutesFromT0(new Date('2026-10-06T08:00:00Z'));
-    await tickAt(restarted, tuesday);
+    await tickOn(service, '2026-11-02T10:00:00Z');
+    expect(await latestKinds([second, ...fifth, thirtyFirst])).toEqual([
+      REFRESH,
+      INTAKE,
+      INTAKE,
+      INTAKE,
+      INTAKE,
+    ]);
+    await drain(fake, service, '2026-11-02T10:00:00Z');
+
+    await tickOn(service, '2026-11-05T10:00:00Z');
+    expect(await latestKinds(fifth)).toEqual([REFRESH, REFRESH, INTAKE]);
+    await drain(fake, service, '2026-11-05T10:00:00Z');
+    await tickOn(service, '2026-11-06T10:00:00Z');
+    expect(await latestKinds(fifth)).toEqual([REFRESH, REFRESH, REFRESH]);
+    await drain(fake, service, '2026-11-06T10:00:00Z');
+
+    await tickOn(service, '2026-11-27T10:00:00Z');
+    expect(await latestKinds([thirtyFirst])).toEqual([INTAKE]);
+    await tickOn(service, '2026-11-28T10:00:00Z');
+    expect(await latestKinds([thirtyFirst])).toEqual([REFRESH]);
+    await drain(fake, service, '2026-11-28T10:00:00Z');
+    // Once a month: nothing more until December.
+    const before = fake.started.length;
+    await tickOn(service, '2026-11-30T10:00:00Z');
+    expect(fake.started).toHaveLength(before);
+  });
+
+  it('reads the creation day in the schedule time zone', async () => {
+    const fake = fakeRunner();
+    const service = scheduled(fake.runner, { timezone: 'America/New_York' });
+    // 22:00 on October 2nd in New York.
+    const idea = await researchedOn(fake, service, '2026-10-03T02:00:00Z');
+    // November 2nd, 10:00 EST.
+    expect(await service.getNextScheduledRefresh(idea.id)).toEqual(
+      new Date('2026-11-02T15:00:00Z'),
+    );
+  });
+
+  it('catches up a pass missed while the board was down, once', async () => {
+    const fake = fakeRunner();
+    const idea = await researched(fake, scheduled(fake.runner));
+
+    // Down over November 2nd, restarted on the 4th.
+    const restarted = scheduled(fake.runner);
+    const fourth = minutesFromT0(new Date('2026-11-04T08:00:00Z'));
+    await tickAt(restarted, fourth);
     expect(await jobs.getLatestJobForIdea(idea.id)).toMatchObject({
-      kind: ResearchJobKind.REFRESH,
+      kind: REFRESH,
       status: ResearchJobStatus.RUNNING,
     });
     fake.finish(lastRunId(fake), { output: refreshReply({ changed: false, plan_md: null }) });
-    await tickAt(restarted, tuesday + 1);
-    await tickAt(restarted, tuesday + 2);
-    await tickAt(makeService(fake.runner, { refreshSchedule: SUNDAYS }), tuesday + 3);
+    await tickAt(restarted, fourth + 1);
+    await tickAt(restarted, fourth + 2);
+    await tickAt(scheduled(fake.runner), fourth + 3);
     expect(fake.started).toHaveLength(2);
   });
 
   it('says when an idea is next re-checked, and not for one it will skip', async () => {
     const fake = fakeRunner();
-    const service = makeService(fake.runner, { refreshSchedule: SUNDAYS });
+    const service = scheduled(fake.runner);
     const idea = await researched(fake, service);
     expect(service.isScheduledRefreshEnabled()).toBe(true);
-    expect(await service.getNextScheduledRefresh(idea.id)).toEqual(SLOT);
+    // Created on the 2nd: the first pass on November 2nd.
+    expect(await service.getNextScheduledRefresh(idea.id)).toEqual(
+      new Date('2026-11-02T10:00:00Z'),
+    );
+    // Due and not yet taken (the board was down): the next pass.
+    clock = new Date('2026-11-03T08:00:00Z');
+    expect(await service.getNextScheduledRefresh(idea.id)).toEqual(
+      new Date('2026-11-03T10:00:00Z'),
+    );
+    clock = T0;
     await ideas.updateIdea(idea.id, { autoRefresh: false });
     expect(await service.getNextScheduledRefresh(idea.id)).toBeNull();
 

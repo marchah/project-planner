@@ -73,11 +73,16 @@ const EnvSchema = z.object({
     .int()
     .nonnegative()
     .default(10 * 60_000),
-  // When plans are re-checked, as a cron pattern (`0 10 * * 0`: Sundays 10:00). Unset: never on a
-  // schedule, only from answers, decisions and "Refresh now".
+  // When the board looks for plans due their monthly re-check, as a cron pattern (`0 10 * * *`:
+  // daily at 10:00). Each idea is due once a month, on the day of the month it was created (the 28th
+  // for ideas created on the 29th to 31st). Unset: never on a schedule, only from answers, decisions
+  // and "Refresh now".
   REFRESH_SCHEDULE: optional(
     z.string().refine(isCronPattern, 'REFRESH_SCHEDULE is not a valid cron pattern'),
   ),
+  // At most this many re-checks are queued per REFRESH_SCHEDULE pass, oldest due first; the rest
+  // wait for the next pass. Keeps ideas created on the same day from running as one batch.
+  REFRESH_MAX_PER_PASS: z.coerce.number().int().positive().default(3),
   // The IANA time zone REFRESH_SCHEDULE is read in.
   REFRESH_TIMEZONE: z
     .string()
@@ -120,6 +125,7 @@ export const settings = {
   REFRESH_DEBOUNCE_MS: ENV.REFRESH_DEBOUNCE_MS,
   REFRESH_SCHEDULE: ENV.REFRESH_SCHEDULE,
   REFRESH_TIMEZONE: ENV.REFRESH_TIMEZONE,
+  REFRESH_MAX_PER_PASS: ENV.REFRESH_MAX_PER_PASS,
   TITLE_MODEL_BASE_URL: ENV.TITLE_MODEL_BASE_URL,
   TITLE_MODEL: ENV.TITLE_MODEL,
   TITLE_MODEL_API_KEY: ENV.TITLE_MODEL_API_KEY,

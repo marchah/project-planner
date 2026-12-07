@@ -2,18 +2,18 @@
 
 A sticky-note board for project ideas. Drop an idea on the board or in Slack; later steps
 have Hermes research it, write a plan and ask a few clarifying questions you can answer whenever
-you're ready, and re-check the plan weekly. See [docs/SPEC.md](./docs/SPEC.md) for the design and
+you're ready, and re-check the plan monthly. See [docs/SPEC.md](./docs/SPEC.md) for the design and
 build order.
 
 **Today:** the board, capture from the board, Slack or REST, edit, status, delete, and research: a
-button on each note has Hermes research the idea and write a plan with clarifying questions. Each new
-idea gets a short title written by a model. Answer the questions and record decisions on the board,
-or have an agent do it over MCP; a few minutes after the last one, Hermes refreshes the plan with
-them. Set `REFRESH_SCHEDULE` and every planned idea is also re-checked on that schedule for newer
-tools and versions; untick "Re-check this plan on schedule" on an idea to leave it out. With
-`SLACK_BOT_TOKEN` set, an idea captured from Slack hears back in its thread: when its first plan is
-ready (with the questions to answer there), when a refresh changes the plan, and when research
-fails.
+button on each note has Hermes research the idea and write a plan with clarifying questions. Each
+new idea gets a short title written by a model. Answer the questions and record decisions on the
+board, or have an agent do it over MCP; a few minutes after the last one, Hermes refreshes the plan
+with them. Set `REFRESH_SCHEDULE` and every planned idea is also re-checked once a month, on the day
+of the month it was created, for newer tools and versions; untick "Re-check this plan on schedule"
+on an idea to leave it out. With `SLACK_BOT_TOKEN` set, an idea captured from Slack hears back in
+its thread: when its first plan is ready (with the questions to answer there), when a refresh
+changes the plan, and when research fails.
 
 Meant for a private network: there is no authentication. The repo holds no environment-specific
 values — every endpoint and name is configured through environment variables (see below).
@@ -76,8 +76,9 @@ status.
 | `RESEARCH_CONTEXT`        | unset                | Free text about you, added to every research prompt                                                                                 |
 | `RESEARCH_RUN_TIMEOUT_MS` | `900000`             | A research run is stopped and retried after this long                                                                               |
 | `REFRESH_DEBOUNCE_MS`     | `600000`             | After an answer or decision, how long to wait for more before refreshing the plan                                                   |
-| `REFRESH_SCHEDULE`        | unset                | Cron pattern for re-checking every planned idea, e.g. `0 10 * * 0` (Sundays 10:00). Unset: never on a schedule                      |
-| `REFRESH_TIMEZONE`        | `UTC`                | IANA time zone `REFRESH_SCHEDULE` is read in, e.g. `Europe/Paris`                                                                   |
+| `REFRESH_SCHEDULE`        | unset                | Cron pattern for the passes that queue monthly re-checks, e.g. `0 10 * * *` (daily 10:00). Unset: never on a schedule               |
+| `REFRESH_TIMEZONE`        | `UTC`                | IANA time zone `REFRESH_SCHEDULE` and ideas' creation days are read in, e.g. `Europe/Paris`                                         |
+| `REFRESH_MAX_PER_PASS`    | `3`                  | Most re-checks one pass queues, oldest due first; the rest wait for the next pass                                                   |
 | `SLACK_BOT_TOKEN`         | unset                | Slack bot token with `chat:write` (Hermes' own works): research results are posted in the thread an idea was captured from          |
 | `PUBLIC_URL`              | unset                | Base of the links the REST API returns and Slack messages carry; unset uses the caller's `Host` (Slack messages then have no link)  |
 | `DATABASE_URL`            | `file:./data/app.db` | SQLite (libsql) location                                                                                                            |
