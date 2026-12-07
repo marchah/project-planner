@@ -6,6 +6,7 @@ const config = {
   TITLE_MODEL: 'test-model',
   TITLE_MODEL_API_KEY: undefined,
   TITLE_MODEL_TIMEOUT_MS: 1000,
+  TITLE_MODEL_EXTRA_BODY: undefined,
 };
 
 function sentRequest(fetchMock: ReturnType<typeof stubCompletion>) {
@@ -77,6 +78,28 @@ describe('titleModelAdapter', () => {
     const { headers, body } = sentRequest(fetchMock);
     expect(headers.authorization).toBe('Bearer sk-test');
     expect(body).not.toHaveProperty('model');
+  });
+
+  it('merges the extra body into the request, after the defaults', async () => {
+    const fetchMock = stubCompletion(completion('Shared Grocery List'));
+    await titleModelAdapterFactory({
+      config: {
+        ...config,
+        TITLE_MODEL_EXTRA_BODY: {
+          provider: 'openai-codex',
+          model_options: { reasoning_effort: 'low' },
+          max_tokens: 80,
+        },
+      },
+    }).generateIdeaTitle('x');
+    const { body } = sentRequest(fetchMock);
+    expect(body).toMatchObject({
+      model: 'test-model',
+      provider: 'openai-codex',
+      model_options: { reasoning_effort: 'low' },
+      max_tokens: 80,
+    });
+    expect(body.messages.at(-1)?.content).toBe('x');
   });
 
   it('names the address and the cause when the model cannot be reached', async () => {

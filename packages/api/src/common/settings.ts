@@ -24,6 +24,19 @@ function isCronPattern(pattern: string): boolean {
   }
 }
 
+function parseJsonObject(text: string, ctx: z.RefinementCtx): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    // reported below
+  }
+  ctx.addIssue({ code: 'custom', message: 'must be a JSON object, e.g. {"provider": "x"}' });
+  return z.NEVER;
+}
+
 function isTimeZone(timeZone: string): boolean {
   try {
     new Intl.DateTimeFormat('en', { timeZone });
@@ -46,6 +59,10 @@ const EnvSchema = z.object({
   TITLE_MODEL: optional(z.string()),
   TITLE_MODEL_API_KEY: optional(z.string()),
   TITLE_MODEL_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  // A JSON object merged into every title request, for fields a server needs beyond the OpenAI
+  // ones. Hermes' API, for example, takes `{"provider": "openai-codex", "model_options":
+  // {"reasoning_effort": "low"}}`.
+  TITLE_MODEL_EXTRA_BODY: optional(z.string().transform(parseJsonObject)),
   // Hermes Agent's API (…:8642), which runs research. Unset: research is off.
   HERMES_API_URL: optional(z.url().transform(stripTrailingSlash)),
   HERMES_API_KEY: optional(z.string()),
@@ -130,6 +147,7 @@ export const settings = {
   TITLE_MODEL: ENV.TITLE_MODEL,
   TITLE_MODEL_API_KEY: ENV.TITLE_MODEL_API_KEY,
   TITLE_MODEL_TIMEOUT_MS: ENV.TITLE_MODEL_TIMEOUT_MS,
+  TITLE_MODEL_EXTRA_BODY: ENV.TITLE_MODEL_EXTRA_BODY,
 };
 
 export type Settings = typeof settings;

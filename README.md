@@ -62,26 +62,27 @@ status.
 
 ## Configuration
 
-| Variable                  | Default              | Purpose                                                                                                                             |
-| ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `TITLE_MODEL_BASE_URL`    | unset                | OpenAI-compatible endpoint (`…/v1`) that titles new ideas: llama.cpp, LM Studio, Ollama or a hosted API. Unset: ideas stay untitled |
-| `TITLE_MODEL`             | unset                | Model name, for servers that need one (llama.cpp ignores it)                                                                        |
-| `TITLE_MODEL_API_KEY`     | unset                | Sent as a bearer token, for servers that need one                                                                                   |
-| `TITLE_MODEL_TIMEOUT_MS`  | `10000`              | How long capture waits for a title before saving the idea untitled                                                                  |
-| `HERMES_API_URL`          | unset                | Hermes Agent's API (`…:8642`), which runs research. Unset: research is off                                                          |
-| `HERMES_API_KEY`          | unset                | Hermes' `API_SERVER_KEY`                                                                                                            |
-| `HERMES_PROVIDER`         | unset                | Model provider for research runs, e.g. `openai-codex`; unset uses Hermes' default                                                   |
-| `HERMES_MODEL`            | unset                | Model for research runs on that provider, e.g. a Codex model. Set it with `HERMES_PROVIDER`: Hermes otherwise sends its own default |
-| `RESEARCH_ON_CAPTURE`     | `false`              | `true` researches new ideas automatically instead of waiting for the button                                                         |
-| `RESEARCH_CONTEXT`        | unset                | Free text about you, added to every research prompt                                                                                 |
-| `RESEARCH_RUN_TIMEOUT_MS` | `900000`             | A research run is stopped and retried after this long                                                                               |
-| `REFRESH_DEBOUNCE_MS`     | `600000`             | After an answer or decision, how long to wait for more before refreshing the plan                                                   |
-| `REFRESH_SCHEDULE`        | unset                | Cron pattern for the passes that queue monthly re-checks, e.g. `0 10 * * *` (daily 10:00). Unset: never on a schedule               |
-| `REFRESH_TIMEZONE`        | `UTC`                | IANA time zone `REFRESH_SCHEDULE` and ideas' creation days are read in, e.g. `Europe/Paris`                                         |
-| `REFRESH_MAX_PER_PASS`    | `3`                  | Most re-checks one pass queues, oldest due first; the rest wait for the next pass                                                   |
-| `SLACK_BOT_TOKEN`         | unset                | Slack bot token with `chat:write` (Hermes' own works): research results are posted in the thread an idea was captured from          |
-| `PUBLIC_URL`              | unset                | Base of the links the REST API returns and Slack messages carry; unset uses the caller's `Host` (Slack messages then have no link)  |
-| `DATABASE_URL`            | `file:./data/app.db` | SQLite (libsql) location                                                                                                            |
+| Variable                  | Default              | Purpose                                                                                                                               |
+| ------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `TITLE_MODEL_BASE_URL`    | unset                | OpenAI-compatible endpoint (`…/v1`) that titles new ideas: llama.cpp, LM Studio, Ollama or a hosted API. Unset: ideas stay untitled   |
+| `TITLE_MODEL`             | unset                | Model name, for servers that need one (llama.cpp ignores it)                                                                          |
+| `TITLE_MODEL_API_KEY`     | unset                | Sent as a bearer token, for servers that need one                                                                                     |
+| `TITLE_MODEL_TIMEOUT_MS`  | `10000`              | How long capture waits for a title before saving the idea untitled                                                                    |
+| `TITLE_MODEL_EXTRA_BODY`  | unset                | JSON object merged into each title request, e.g. Hermes' `{"provider": "openai-codex", "model_options": {"reasoning_effort": "low"}}` |
+| `HERMES_API_URL`          | unset                | Hermes Agent's API (`…:8642`), which runs research. Unset: research is off                                                            |
+| `HERMES_API_KEY`          | unset                | Hermes' `API_SERVER_KEY`                                                                                                              |
+| `HERMES_PROVIDER`         | unset                | Model provider for research runs, e.g. `openai-codex`; unset uses Hermes' default                                                     |
+| `HERMES_MODEL`            | unset                | Model for research runs on that provider, e.g. a Codex model. Set it with `HERMES_PROVIDER`: Hermes otherwise sends its own default   |
+| `RESEARCH_ON_CAPTURE`     | `false`              | `true` researches new ideas automatically instead of waiting for the button                                                           |
+| `RESEARCH_CONTEXT`        | unset                | Free text about you, added to every research prompt                                                                                   |
+| `RESEARCH_RUN_TIMEOUT_MS` | `900000`             | A research run is stopped and retried after this long                                                                                 |
+| `REFRESH_DEBOUNCE_MS`     | `600000`             | After an answer or decision, how long to wait for more before refreshing the plan                                                     |
+| `REFRESH_SCHEDULE`        | unset                | Cron pattern for the passes that queue monthly re-checks, e.g. `0 10 * * *` (daily 10:00). Unset: never on a schedule                 |
+| `REFRESH_TIMEZONE`        | `UTC`                | IANA time zone `REFRESH_SCHEDULE` and ideas' creation days are read in, e.g. `Europe/Paris`                                           |
+| `REFRESH_MAX_PER_PASS`    | `3`                  | Most re-checks one pass queues, oldest due first; the rest wait for the next pass                                                     |
+| `SLACK_BOT_TOKEN`         | unset                | Slack bot token with `chat:write` (Hermes' own works): research results are posted in the thread an idea was captured from            |
+| `PUBLIC_URL`              | unset                | Base of the links the REST API returns and Slack messages carry; unset uses the caller's `Host` (Slack messages then have no link)    |
+| `DATABASE_URL`            | `file:./data/app.db` | SQLite (libsql) location                                                                                                              |
 
 A local model titles an idea in well under a second, so capture waits for it. In Docker, use full
 hostnames or IPs: the embedded resolver may not resolve single-label names.
