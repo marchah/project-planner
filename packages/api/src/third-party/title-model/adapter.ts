@@ -26,6 +26,8 @@ export interface TitleModelConfig {
   TITLE_MODEL: string | undefined;
   TITLE_MODEL_API_KEY: string | undefined;
   TITLE_MODEL_TIMEOUT_MS: number;
+  /** Merged into the request body last, for fields a server needs beyond the OpenAI ones. */
+  TITLE_MODEL_EXTRA_BODY: Record<string, unknown> | undefined;
 }
 
 export function cleanTitle(raw: string): Maybe<string> {
@@ -66,6 +68,7 @@ export function titleModelAdapterFactory({
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: text },
         ],
+        ...config.TITLE_MODEL_EXTRA_BODY,
       }),
       signal: AbortSignal.timeout(config.TITLE_MODEL_TIMEOUT_MS),
     }).catch((error: unknown) => {

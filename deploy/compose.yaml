@@ -44,6 +44,9 @@ services:
       TITLE_MODEL: ${TITLE_MODEL:-}
       TITLE_MODEL_API_KEY: ${TITLE_MODEL_API_KEY:-}
       TITLE_MODEL_TIMEOUT_MS: ${TITLE_MODEL_TIMEOUT_MS:-}
+      # A JSON object merged into every title request, for fields beyond the OpenAI ones. Hermes'
+      # API, for example: '{"provider": "openai-codex", "model_options": {"reasoning_effort": "low"}}'.
+      TITLE_MODEL_EXTRA_BODY: ${TITLE_MODEL_EXTRA_BODY:-}
       # Hermes Agent's API (…:8642), which runs the research. Empty: research is off.
       HERMES_API_URL: ${HERMES_API_URL:-}
       HERMES_API_KEY: ${HERMES_API_KEY:-}
