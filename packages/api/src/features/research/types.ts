@@ -68,8 +68,12 @@ export interface ResearchSettings {
   runTimeoutMs: number;
   /** After an answer or a decision, wait this long for more before refreshing the plan. */
   refreshDebounceMs: number;
-  /** When every planned idea is re-checked: a cron pattern read in an IANA time zone. */
-  refreshSchedule: Maybe<{ pattern: string; timezone: string }>;
+  /**
+   * When the board looks for plans due their monthly re-check: a cron pattern read in an IANA time
+   * zone. Each idea is due on the day of the month it was created; a pass queues at most
+   * `maxPerPass` of them, oldest due first, and leaves the rest to the next pass.
+   */
+  refreshSchedule: Maybe<{ pattern: string; timezone: string; maxPerPass: number }>;
   /** Free text about the person and their setup, appended to every research prompt. */
   context: Maybe<string>;
   /** The idea's link on the board, when the board knows its own address. */

@@ -33,7 +33,11 @@ export function getFeaturesServices({
       runTimeoutMs: settings.RESEARCH_RUN_TIMEOUT_MS,
       refreshDebounceMs: settings.REFRESH_DEBOUNCE_MS,
       refreshSchedule: settings.REFRESH_SCHEDULE
-        ? { pattern: settings.REFRESH_SCHEDULE, timezone: settings.REFRESH_TIMEZONE }
+        ? {
+            pattern: settings.REFRESH_SCHEDULE,
+            timezone: settings.REFRESH_TIMEZONE,
+            maxPerPass: settings.REFRESH_MAX_PER_PASS,
+          }
         : null,
       context: settings.RESEARCH_CONTEXT ?? null,
       ideaUrl: (id) => (settings.PUBLIC_URL ? ideaUrl(settings.PUBLIC_URL, id) : null),

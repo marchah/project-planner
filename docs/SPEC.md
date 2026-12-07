@@ -2,7 +2,7 @@
 
 A sticky-note board for project ideas. You drop an idea in Slack from anywhere; Hermes researches
 it, writes a plan and a few clarifying questions, and the board stores everything. You answer the
-questions whenever you are ready, and the plan is re-checked weekly for better approaches or
+questions whenever you are ready, and the plan is re-checked monthly for better approaches or
 newer tools.
 
 Status: **steps 1–4 built**: board, capture (board, REST, Slack), model-written titles, research
@@ -18,7 +18,7 @@ answer.
                    ┌──── POST /v1/runs ────────────────┤  · intake on capture         │
  Hermes API :8642  │     (research one idea)           │  · refresh on answer (10 min │
                    │                                   │    debounce)                 │
-   web_search      └──── GET /v1/runs/{id} ───────────▶│  · weekly refresh, Sun 10:00 │
+   web_search      └──── GET /v1/runs/{id} ───────────▶│  · monthly refresh per idea  │
    web_extract           poll → JSON output            └──────────────────────────────┘
                                                               ▲ http://<docker host>:4200
                                                               you, in a browser
@@ -77,7 +77,7 @@ of an agent turn, and it does not depend on the agent's chat model.
 **Capture-first still holds.** The idea is stored _before_ any research starts, so the local model
 server's prompt-cache corruption (7 incidents so far, onset anywhere from 50 min to 42 h) can cost a
 research run, never an idea. A failed run is a red corner on a sticky note and a retry button, and
-intake and weekly refresh share **one code path**, since both are board-dispatched runs.
+intake and monthly refresh share **one code path**, since both are board-dispatched runs.
 
 ### 2.3 Research — Hermes `/v1/runs`, one idea per run
 
@@ -129,19 +129,23 @@ decision. Anything that arrives while a run is under way was not in its prompt,
 so it stays pending and gets a refresh of its own once that run finishes. A decision recorded
 before the first research is simply part of its prompt.
 
-**Weekly refresh.** At each slot of `REFRESH_SCHEDULE` (a cron pattern read in `REFRESH_TIMEZONE`;
-here Sunday 10:00 America/New_York), the board queues a refresh for every idea that has a plan, is
-not `shelved` or `done`, is not muted ("Re-check this plan on schedule" unticked), and has not been
-researched since the slot. The run folds in pending answers, re-checks each item in the plan's
-`stack` for a newer major version, a deprecation or a better-fitting alternative, and returns
-`changed: false` when nothing would change the plan. Unchanged runs create no plan version. There is
-no rotation: the timeout that forced it is gone, and runs are serialised anyway (§5). Unset, nothing
-runs on a schedule: each run spends model quota, so it is opt-in like `RESEARCH_ON_CAPTURE`.
+**Monthly refresh.** Each idea is due once a month, on the day of the month it was created (read in
+`REFRESH_TIMEZONE`; the 28th for ideas created on the 29th to 31st, so every month has the day). At
+each pass of `REFRESH_SCHEDULE` (a cron pattern; here daily at 10:00 America/New_York), the board
+queues a refresh for each idea that has a plan, is not `shelved` or `done`, is not muted ("Re-check
+this plan on schedule" unticked), and has not been researched since its day came round. A pass
+queues at most `REFRESH_MAX_PER_PASS` (3), oldest due first, and leaves the rest to the next pass,
+so ideas captured together don't run as one batch. The run folds in pending answers, re-checks each
+item in the plan's `stack` for a newer major version, a deprecation or a better-fitting alternative,
+and returns `changed: false` when nothing would change the plan. Unchanged runs create no plan
+version. There is no rotation: the timeout that forced it is gone, and runs are serialised anyway
+(§5). Unset, nothing runs on a schedule: each run spends model quota, so it is opt-in like
+`RESEARCH_ON_CAPTURE`.
 
 **Hearing back.** An idea captured from Slack gets the result in its thread, posted by the board
 with Hermes' bot token (`SLACK_BOT_TOKEN`): the first plan's summary with its questions to answer
 right there, a refresh that changed the plan with any new questions, and research that failed for
-good. A re-check that changed nothing says nothing, so the weekly schedule is quiet unless something
+good. A re-check that changed nothing says nothing, so the monthly schedule is quiet unless something
 moved. Ideas captured on the board are not announced anywhere. A message is posted once the job is
 recorded as finished, and a failure to post is logged, never retried, and never fails the research.
 

@@ -114,14 +114,12 @@ export function researchServiceFactory({
   settings: ResearchSettings;
   now?: () => Date;
 }): ResearchService {
-  const schedule = settings.refreshSchedule
-    ? new Cron(settings.refreshSchedule.pattern, {
-        timezone: settings.refreshSchedule.timezone,
-        paused: true,
-      })
+  const refresh = settings.refreshSchedule;
+  const schedule = refresh
+    ? new Cron(refresh.pattern, { timezone: refresh.timezone, paused: true })
     : null;
-  // The scheduled pass runs once per slot. Unset at start, so the first tick catches up a slot
-  // missed while the board was down.
+  // A pass runs once per slot of the schedule. Unset at start, so the first tick runs one and
+  // catches up whatever came due while the board was down.
   let nextScheduledPassAt: Maybe<Date> = null;
 
   function isResearchEnabled(): boolean {
@@ -132,11 +130,30 @@ export function researchServiceFactory({
     return schedule !== null && researchRunner.isConfigured();
   }
 
+  /** Midnight of the idea's monthly day, every month, in the schedule's time zone. */
+  function monthlyDays(idea: Idea): Cron {
+    const timezone = refresh?.timezone ?? 'UTC';
+    const day = monthlyDayOf(idea.createdAt, timezone);
+    return new Cron(`0 0 ${String(day)} * *`, { timezone, paused: true });
+  }
+
+  /** Whether the idea's monthly day has come round since it was last researched. */
+  function isDue(idea: Idea, latest: ResearchJob, at: Date): Maybe<Date> {
+    // croner counts in whole seconds and leaves out the reference's own second.
+    const [since] = monthlyDays(idea).previousRuns(1, new Date(at.getTime() + 1_000));
+    return since && latest.createdAt < since ? since : null;
+  }
+
   async function getNextScheduledRefresh(ideaId: string): Promise<Maybe<Date>> {
     if (!schedule || !researchRunner.isConfigured()) return null;
     const idea = await getIdeaById(ideaId);
     if (!isRefreshedOnSchedule(idea) || !(await getLatestPlanForIdea(idea.id))) return null;
-    return schedule.nextRun(now());
+    const at = now();
+    const latest = await getLatestJobForIdea(idea.id);
+    // Already due: the next pass takes it. Otherwise the first pass on its next monthly day.
+    if (latest && isDue(idea, latest, at)) return schedule.nextRun(at);
+    const day = monthlyDays(idea).nextRun(at);
+    return day ? schedule.nextRun(new Date(day.getTime() - 1_000)) : null;
   }
 
   async function startResearch(ideaId: string): Promise<ResearchJob> {
@@ -244,27 +261,33 @@ export function researchServiceFactory({
     for (const idea of waiting.reverse()) await queueIntake(idea, at);
   }
 
-  // Due at a slot: a planned idea that is not shelved, done or muted, and that nothing has
-  // researched since the slot. Read from the jobs, so a restart needs no state of its own.
+  // Due at a pass: a planned idea that is not shelved, done or muted, and that nothing has
+  // researched since its monthly day came round. A pass queues at most `maxPerPass`, oldest due
+  // first, so ideas created on the same day spread over the following passes. Read from the jobs,
+  // so a restart needs no state of its own.
   async function queueScheduledRefreshes(at: Date): Promise<void> {
-    if (!schedule || (nextScheduledPassAt && at < nextScheduledPassAt)) return;
-    // croner counts in whole seconds and leaves out the reference's own second.
-    const [slot] = schedule.previousRuns(1, new Date(at.getTime() + 1_000));
-    if (slot) {
-      let queued = 0;
-      for (const idea of await listIdeas()) {
-        if (!isRefreshedOnSchedule(idea)) continue;
-        const latest = await getLatestJobForIdea(idea.id);
-        if (!latest || latest.createdAt >= slot || isActive(latest)) continue;
-        if (!(await getLatestPlanForIdea(idea.id))) continue;
-        await queueRefresh(idea.id, at, at);
-        queued += 1;
-      }
-      if (queued > 0) {
-        logInfo(`scheduled refresh for ${slot.toISOString()}: ${String(queued)} queued`, {
-          tag: 'RESEARCH',
-        });
-      }
+    if (!schedule || !refresh || (nextScheduledPassAt && at < nextScheduledPassAt)) return;
+    const due: { ideaId: string; since: Date; createdAt: Date }[] = [];
+    for (const idea of await listIdeas()) {
+      if (!isRefreshedOnSchedule(idea)) continue;
+      const latest = await getLatestJobForIdea(idea.id);
+      if (!latest || isActive(latest)) continue;
+      const since = isDue(idea, latest, at);
+      if (!since || !(await getLatestPlanForIdea(idea.id))) continue;
+      due.push({ ideaId: idea.id, since, createdAt: idea.createdAt });
+    }
+    due.sort(
+      (a, b) =>
+        a.since.getTime() - b.since.getTime() || a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const queued = due.slice(0, refresh.maxPerPass);
+    for (const { ideaId } of queued) await queueRefresh(ideaId, at, at);
+    if (queued.length > 0) {
+      const left = due.length - queued.length;
+      logInfo(
+        `scheduled refresh: ${String(queued.length)} queued, ${String(left)} left for the next pass`,
+        { tag: 'RESEARCH' },
+      );
     }
     nextScheduledPassAt = schedule.nextRun(at) ?? NEVER;
   }
@@ -684,6 +707,15 @@ export function researchServiceFactory({
 
 function isRefreshedOnSchedule(idea: Idea): boolean {
   return idea.autoRefresh && idea.status !== IdeaStatus.SHELVED && idea.status !== IdeaStatus.DONE;
+}
+
+/** The day of the month an idea is re-checked: the day it was created in `timeZone`, at most the
+ * 28th so that every month has one. */
+function monthlyDayOf(createdAt: Date, timeZone: string): number {
+  const day = Number(
+    new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' }).format(createdAt),
+  );
+  return Math.min(day, 28);
 }
 
 function isActive(job: ResearchJob): boolean {
